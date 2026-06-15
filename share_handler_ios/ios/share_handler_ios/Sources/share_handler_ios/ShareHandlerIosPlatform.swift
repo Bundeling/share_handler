@@ -4,7 +4,7 @@ import Photos
 import Intents
 import share_handler_ios_models
 
-public class SwiftShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStreamHandler, ShareHandlerApi {
+public class ShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStreamHandler, ShareHandlerApi {
     
     
     //     public static func register(with registrar: FlutterPluginRegistrar) {
@@ -25,7 +25,7 @@ public class SwiftShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStrea
     // Singleton is required for calling functions directly from AppDelegate
     // - it is required if the developer is using also another library, which requires to call "application(_:open:options:)"
     // -> see Example app
-    public static let instance = SwiftShareHandlerIosPlatform()
+    public static let instance = ShareHandlerIosPlatform()
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let messenger : FlutterBinaryMessenger = registrar.messenger()
@@ -63,6 +63,10 @@ public class SwiftShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStrea
     // If the URL does not include the module's prefix, we must return true since while our module cannot handle the link, other modules might be and returning false can prevent
     // them from getting the chance to.
     // Reference: https://developer.apple.com/documentation/uikit/uiapplicationdelegate/1622921-application
+    //
+    // Note: when the app has adopted the UIScene lifecycle, iOS no longer delivers the shared URL or
+    // NSUserActivity through launchOptions here - it comes through UIScene.ConnectionOptions instead.
+    // Forward those from your UISceneDelegate via the scene(...) methods below.
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [AnyHashable : Any] = [:]) -> Bool {
         if let url = launchOptions[UIApplication.LaunchOptionsKey.url] as? URL {
             if (hasMatchingSchemePrefix(url: url)) {
@@ -108,6 +112,61 @@ public class SwiftShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStrea
             if (hasMatchingSchemePrefix(url: url)) {
                 return handleUrl(url: url, setInitialData: true)
             }
+        }
+        return false
+    }
+
+    // UIScene support
+    //
+    // Apps that have adopted the UIScene lifecycle (iOS 13+ with a UIApplicationSceneManifest
+    // declared in Info.plist) no longer receive shared URLs or NSUserActivity through the
+    // UIApplicationDelegate methods above. Instead iOS delivers them to the app's UISceneDelegate.
+    // Host apps should forward their UISceneDelegate callbacks to the helpers below so the plugin
+    // can process shares exactly as it does in the classic lifecycle.
+
+    // Forward from scene(_:willConnectTo:options:). Handles both cold-start URLs and NSUserActivity
+    // continuations that iOS bundles into the connection options.
+    @available(iOS 13.0, *)
+    @discardableResult
+    public func sceneWillConnect(options connectionOptions: UIScene.ConnectionOptions) -> Bool {
+        for urlContext in connectionOptions.urlContexts {
+            if hasMatchingSchemePrefix(url: urlContext.url) {
+                if handleUrl(url: urlContext.url, setInitialData: true) {
+                    return true
+                }
+            }
+        }
+        for userActivity in connectionOptions.userActivities {
+            if let url = userActivity.webpageURL, hasMatchingSchemePrefix(url: url) {
+                if handleUrl(url: url, setInitialData: true) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // Forward from scene(_:openURLContexts:). Matches the classic application(_:open:options:) path.
+    @available(iOS 13.0, *)
+    @discardableResult
+    public func sceneOpenURLContexts(_ URLContexts: Set<UIOpenURLContext>) -> Bool {
+        var handled = false
+        for urlContext in URLContexts {
+            if hasMatchingSchemePrefix(url: urlContext.url) {
+                if handleUrl(url: urlContext.url, setInitialData: false) {
+                    handled = true
+                }
+            }
+        }
+        return handled
+    }
+
+    // Forward from scene(_:continue:). Matches the classic application(_:continue:restorationHandler:) path.
+    @available(iOS 13.0, *)
+    @discardableResult
+    public func sceneContinue(userActivity: NSUserActivity) -> Bool {
+        if let url = userActivity.webpageURL, hasMatchingSchemePrefix(url: url) {
+            return handleUrl(url: url, setInitialData: true)
         }
         return false
     }
@@ -266,6 +325,11 @@ public class SwiftShareHandlerIosPlatform: NSObject, FlutterPlugin, FlutterStrea
         initialMedia = nil
     }
 }
+
+// The plugin class was previously named SwiftShareHandlerIosPlatform; it was renamed so the
+// Objective-C registration shim could be dropped for Swift Package Manager support.
+@available(*, deprecated, renamed: "ShareHandlerIosPlatform")
+public typealias SwiftShareHandlerIosPlatform = ShareHandlerIosPlatform
 
 extension URL {
     var queryDictionary: [String: String]? {

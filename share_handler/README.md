@@ -159,6 +159,52 @@ import share_handler_ios_models
 class ShareViewController: ShareHandlerIosViewController {}
 ```
 
+8. (Only needed if your app uses the **UIScene** lifecycle — i.e. your `Info.plist` declares `UIApplicationSceneManifest`.) When the app is launched *cold* from a share, iOS delivers the shared URL inside `UIScene.ConnectionOptions` on `scene(_:willConnectTo:options:)`. Flutter's built-in `FlutterSceneDelegate` (Flutter 3.35+) does not replay that through the plugin's `application(_:open:options:)`, so `getInitialSharedMedia()` would otherwise return nil on cold start. Subclass `FlutterSceneDelegate` and forward the connection options once:
+
+   a. Add a `SceneDelegate.swift` next to your `AppDelegate.swift`:
+
+   ```swift
+   import Flutter
+   import UIKit
+   import share_handler_ios
+
+   class SceneDelegate: FlutterSceneDelegate {
+       override func scene(_ scene: UIScene,
+                           willConnectTo session: UISceneSession,
+                           options connectionOptions: UIScene.ConnectionOptions) {
+           super.scene(scene, willConnectTo: session, options: connectionOptions)
+           ShareHandlerIosPlatform.instance.sceneWillConnect(options: connectionOptions)
+       }
+   }
+   ```
+
+   That's all that is usually required — `FlutterSceneDelegate` already forwards `scene(_:openURLContexts:)` and `scene(_:continue:)` back to the plugin's existing `UIApplicationDelegate` hooks, which cover all warm-path shares.
+
+   b. Point your scene manifest at the subclass in `Info.plist`:
+
+   ```xml
+   <key>UIApplicationSceneManifest</key>
+   <dict>
+       <key>UIApplicationSupportsMultipleScenes</key>
+       <false/>
+       <key>UISceneConfigurations</key>
+       <dict>
+           <key>UIWindowSceneSessionRoleApplication</key>
+           <array>
+               <dict>
+                   <key>UISceneClassName</key>
+                   <string>UIWindowScene</string>
+                   <key>UISceneConfigurationName</key>
+                   <string>flutter</string>
+                   <key>UISceneDelegateClassName</key>
+                   <string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+                   <key>UISceneStoryboardFile</key>
+                   <string>Main</string>
+               </dict>
+           </array>
+       </dict>
+   </dict>
+   ```
 ### Android
 
 1. Edit your Android Manifest file, located in `<project root>/android/app/src/main/AndroidManifest.xml` and add/uncomment the intent filters and meta data that you want to support:

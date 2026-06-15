@@ -1,3 +1,6 @@
+# 0.0.16
+Add Swift Package Manager support.
+Renamed the plugin class SwiftShareHandlerIosPlatform to ShareHandlerIosPlatform (a deprecated typealias keeps the old name working) and removed the Objective-C registration shim.
 # 0.0.15
 Fix for iOS 18
 Fix getFileName function to handle duplicate filenames
