@@ -27,6 +27,7 @@ import java.io.FileOutputStream
 import java.net.URLConnection
 
 private const val kEventsChannel = "com.shoutsocial.share_handler/sharedMediaStream"
+private const val kShareTargetCategory = "com.shoutsocial.share_handler.dynamic_share_target"
 
 /** ShareHandlerPlugin */
 class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel.StreamHandler, ActivityAware,
@@ -92,15 +93,15 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
 
   override fun recordSentMessage(media: Messages.SharedMedia) {
     val packageName = applicationContext.packageName
-    val intent = Intent(applicationContext, Class.forName("$packageName.MainActivity")).apply {
+    val intent = (applicationContext.packageManager.getLaunchIntentForPackage(packageName)
+      ?: Intent(Intent.ACTION_MAIN).setPackage(packageName)).apply {
       action = Intent.ACTION_SEND
       putExtra("conversationIdentifier", media.conversationIdentifier)
     }
-    val shortcutTarget = "$packageName.dynamic_share_target"
     val shortcutBuilder = ShortcutInfoCompat.Builder(applicationContext, media.conversationIdentifier ?: "")
       .setShortLabel(media.speakableGroupName ?: "Unknown")
       .setIsConversation()
-      .setCategories(setOf(shortcutTarget))
+      .setCategories(setOf(kShareTargetCategory))
       .setIntent(intent)
       .setLongLived(true)
 
@@ -120,7 +121,7 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
 
     val shortcut = shortcutBuilder.build()
 
-    ShortcutManagerCompat.addDynamicShortcuts(applicationContext, listOf(shortcut))
+    ShortcutManagerCompat.pushDynamicShortcut(applicationContext, shortcut)
   }
 
   override fun resetInitialSharedMedia() {
