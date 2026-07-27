@@ -3,7 +3,11 @@ package com.shoutsocial.share_handler
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -109,11 +113,15 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
       .setKey(media.conversationIdentifier)
       .setName(media.speakableGroupName)
 
-    media.imageFilePath?.let {
-      val bitmap = BitmapFactory.decodeFile(it)
-      val icon = IconCompat.createWithAdaptiveBitmap(bitmap)
-      shortcutBuilder.setIcon(icon)
-      personBuilder.setIcon(icon)
+    // Fall back to the current app launcher icon when the conversation has no
+    // decodable image, so the shortcut never shows the generic default icon.
+    val icon = media.imageFilePath?.let { path ->
+      BitmapFactory.decodeFile(path)?.let { IconCompat.createWithAdaptiveBitmap(it) }
+    } ?: currentAppIcon()
+
+    icon?.let {
+      shortcutBuilder.setIcon(it)
+      personBuilder.setIcon(it)
     }
 
     val person = personBuilder.build()
@@ -122,6 +130,37 @@ class ShareHandlerPlugin : FlutterPlugin, Messages.ShareHandlerApi, EventChannel
     val shortcut = shortcutBuilder.build()
 
     ShortcutManagerCompat.pushDynamicShortcut(applicationContext, shortcut)
+  }
+
+  // Resolves the currently enabled launcher icon (respects flutter_dynamic_icon
+  // activity-aliases), rather than the static application icon.
+  private fun currentAppIcon(): IconCompat? {
+    return try {
+      val pm = applicationContext.packageManager
+      val packageName = applicationContext.packageName
+      val launchIntent = Intent(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_LAUNCHER)
+        .setPackage(packageName)
+      val drawable = pm.resolveActivity(launchIntent, 0)?.activityInfo?.loadIcon(pm)
+        ?: pm.getApplicationIcon(packageName)
+      IconCompat.createWithBitmap(drawableToBitmap(drawable))
+    } catch (e: Exception) {
+      Log.e("TAG", "Failed to resolve app icon for shortcut", e)
+      null
+    }
+  }
+
+  private fun drawableToBitmap(drawable: Drawable): Bitmap {
+    if (drawable is BitmapDrawable && drawable.bitmap != null) {
+      return drawable.bitmap
+    }
+    val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 108
+    val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 108
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bitmap
   }
 
   override fun resetInitialSharedMedia() {
